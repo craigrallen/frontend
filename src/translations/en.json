@@ -10838,6 +10838,7 @@
             "loading": "Loading…",
             "no_data": "There is no data to show. It can take up to 2 hours for new data to arrive after you configure your energy dashboard.",
             "no_data_period": "There is no data for this period.",
+            "no_heat_power_data": "There are no recorded heat power measurements for this period.",
             "energy_usage_graph": {
               "total_consumed": "Total {num} kWh",
               "total_usage": "{num} kWh",
@@ -15612,6 +15613,7 @@
           "gas_flow_sankey_title": "Current gas flow",
           "heat_sankey_title": "Heat flow",
           "heat_power_sankey_title": "Current heat flow",
+          "heat_power_graph_title": "Heat power profile",
           "power_sources_graph_title": "Power profile",
           "energy_grid_balance_title": "Grid energy balance",
           "energy_grid_neutrality_gauge_title": "Grid neutrality gauge",

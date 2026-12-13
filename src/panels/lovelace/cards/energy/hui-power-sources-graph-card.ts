@@ -136,6 +136,9 @@ export class HuiPowerSourcesGraphCard
     if (changedProps.size !== 1 || !changedProps.has("_states")) {
       return true;
     }
+    if (this._config?.mode === "heat") {
+      return false;
+    }
     const oldStates = changedProps.get("_states") as
       HassEntityStates | undefined;
     return (
@@ -163,7 +166,11 @@ export class HuiPowerSourcesGraphCard
   }
 
   private _refreshLegendValues(): boolean {
-    if (!this._energyData || !this._legendData) {
+    if (
+      this._config?.mode === "heat" ||
+      !this._energyData ||
+      !this._legendData
+    ) {
       return false;
     }
     const values = getPowerLegendValues(
@@ -190,16 +197,19 @@ export class HuiPowerSourcesGraphCard
       return nothing;
     }
 
+    const heat = this._config.mode === "heat";
+    const title =
+      this._config.title ??
+      (heat
+        ? this._i18n.localize("ui.panel.energy.cards.heat_power_graph_title")
+        : undefined);
+
     return html`
       <ha-card>
-        ${
-          this._config.title
-            ? html`<h1 class="card-header">${this._config.title}</h1>`
-            : ""
-        }
+        ${title ? html`<h1 class="card-header">${title}</h1>` : ""}
         <div
           class="content ${classMap({
-            "has-header": !!this._config.title,
+            "has-header": !!title,
           })}"
         >
           <ha-chart-base
@@ -212,7 +222,8 @@ export class HuiPowerSourcesGraphCard
               this._compareStart,
               this._compareEnd,
               this._legendData,
-              this._yAxisFractionDigits
+              this._yAxisFractionDigits,
+              heat
             )}
             .expandLegend=${this._config.expand_legend}
           ></ha-chart-base>
@@ -220,13 +231,17 @@ export class HuiPowerSourcesGraphCard
             !this._chartData.some((dataset) => dataset.data!.length)
               ? html`<div class="no-data">
                   ${
-                    isToday(this._start)
+                    heat
                       ? this._i18n.localize(
-                          "ui.panel.lovelace.cards.energy.no_data"
+                          "ui.panel.lovelace.cards.energy.no_heat_power_data"
                         )
-                      : this._i18n.localize(
-                          "ui.panel.lovelace.cards.energy.no_data_period"
-                        )
+                      : isToday(this._start)
+                        ? this._i18n.localize(
+                            "ui.panel.lovelace.cards.energy.no_data"
+                          )
+                        : this._i18n.localize(
+                            "ui.panel.lovelace.cards.energy.no_data_period"
+                          )
                   }
                 </div>`
               : nothing
@@ -245,7 +260,8 @@ export class HuiPowerSourcesGraphCard
       compareStart: Date | undefined,
       compareEnd: Date | undefined,
       legendData: CustomLegendOption["data"] | undefined,
-      yAxisFractionDigits: number
+      yAxisFractionDigits: number,
+      heat: boolean
     ): HaECOption => ({
       ...getCommonOptions(
         start,
@@ -257,7 +273,9 @@ export class HuiPowerSourcesGraphCard
         compareEnd,
         undefined,
         true,
-        yAxisFractionDigits
+        yAxisFractionDigits,
+        undefined,
+        heat
       ),
       legend: {
         show: this._config?.show_legend !== false,
@@ -285,6 +303,7 @@ export class HuiPowerSourcesGraphCard
         this._config?.combine_sources ?? energyData.combineSources ?? true,
       formatEntityName: this._formatters.formatEntityName,
       darkMode: this._ui.themes.darkMode,
+      mode: this._config?.mode,
     });
 
     this._energyData = energyData;

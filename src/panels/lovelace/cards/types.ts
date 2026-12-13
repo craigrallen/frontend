@@ -326,6 +326,7 @@ export interface EnergyCarbonGaugeCardConfig extends EnergyCardConfig {
 
 export interface PowerSourcesGraphCardConfig extends EnergyCardConfig {
   type: "power-sources-graph";
+  mode?: "heat";
   show_legend?: boolean;
   expand_legend?: boolean;
   combine_sources?: boolean;

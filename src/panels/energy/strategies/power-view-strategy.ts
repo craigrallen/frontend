@@ -19,6 +19,7 @@ import {
 import { shouldShowFloorsAndAreas } from "./show-floors-and-areas";
 import type { LovelaceSectionConfig } from "../../../data/lovelace/config/section";
 import type { LovelaceBadgeConfig } from "../../../data/lovelace/config/badge";
+import type { PowerSourcesGraphCardConfig } from "../../lovelace/cards/types";
 import type { LovelaceStrategyDependency } from "../../lovelace/strategies/types";
 
 @customElement("power-view-strategy")
@@ -104,6 +105,16 @@ export class PowerViewStrategy extends ReactiveElement {
 
     if (hasHeatSrc) {
       badges.push({ type: "heat-total", collection_key: collectionKey });
+    }
+
+    if (isEnergyCardVisible("now", "heat-power-graph", prefs, hidden)) {
+      chartsSection.cards!.push({
+        title: hass.localize("ui.panel.energy.cards.heat_power_graph_title"),
+        type: "power-sources-graph",
+        mode: "heat",
+        collection_key: collectionKey,
+        grid_options: { columns: 36 },
+      } satisfies PowerSourcesGraphCardConfig);
     }
 
     const batterySources = prefs.energy_sources.filter(

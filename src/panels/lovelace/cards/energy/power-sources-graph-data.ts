@@ -11,6 +11,7 @@ import type { StatisticValue } from "../../../../data/recorder";
 import { getStatisticLabel } from "../../../../data/recorder";
 import { LinearGradient } from "../../../../resources/echarts/echarts";
 import type { HomeAssistant } from "../../../../types";
+import type { PowerSourcesGraphCardConfig } from "../types";
 import { getEnergyColor } from "./common/color";
 import { fillLineGaps } from "./common/energy-chart-options";
 
@@ -29,6 +30,7 @@ export interface PowerSourcesGraphDataParams {
   /** Current time, injected (was `Date.now()`). */
   now: number;
   combineSources?: boolean;
+  mode?: PowerSourcesGraphCardConfig["mode"];
   formatEntityName?: HomeAssistant["formatEntityName"];
   darkMode?: boolean;
 }
@@ -157,6 +159,101 @@ export function getPowerLegendValues(
   return values;
 }
 
+// Recorder's PowerConverter accepts these statistic units for conversion to kW.
+const HEAT_POWER_STATISTIC_UNITS = new Set([
+  "mW",
+  "W",
+  "kW",
+  "MW",
+  "GW",
+  "TW",
+  "BTU/h",
+]);
+
+function generateHeatPowerGraphData({
+  energyData,
+  states,
+  computedStyles,
+  formatEntityName,
+  darkMode,
+}: PowerSourcesGraphDataParams): PowerSourcesGraphData {
+  const chartData: LineSeriesOption[] = [];
+  const legendData: NonNullable<CustomLegendOption["data"]> = [];
+  const seen = new Set<string>();
+  let yMin = Infinity;
+  let yMax = -Infinity;
+
+  for (const source of energyData.prefs.energy_sources) {
+    if (
+      source.type !== "heat" ||
+      !source.stat_rate ||
+      seen.has(source.stat_rate)
+    ) {
+      continue;
+    }
+    const id = source.stat_rate;
+    seen.add(id);
+    const metadata = energyData.statsMetadata[id];
+    const unit = metadata?.statistics_unit_of_measurement;
+    if (!unit || !HEAT_POWER_STATISTIC_UNITS.has(unit)) {
+      continue;
+    }
+    const data: [number, number | null][] = [];
+    let previousEnd: number | undefined;
+    let hasMean = false;
+    // The energy collection requests power means in kW. Recorder already
+    // normalizes W sensors even when their statistic metadata still says W.
+    for (const { start, end, mean } of energyData.stats[id] ?? []) {
+      if (previousEnd !== undefined && start > previousEnd) {
+        data.push([previousEnd, null]);
+      }
+      const value = mean != null && Number.isFinite(mean) ? mean : null;
+      data.push([(start + end) / 2, value]);
+      previousEnd = end;
+      if (value !== null) {
+        hasMean = true;
+        yMin = Math.min(yMin, value);
+        yMax = Math.max(yMax, value);
+      }
+    }
+    if (!hasMean) {
+      continue;
+    }
+
+    const name =
+      source.name ||
+      (formatEntityName
+        ? getStatisticLabel(states, formatEntityName, id, metadata)
+        : metadata?.name || id);
+    const color = getEnergyColor(
+      computedStyles,
+      darkMode ?? false,
+      false,
+      false,
+      "--energy-heat-color",
+      chartData.length
+    );
+    chartData.push({
+      type: "line",
+      id,
+      name,
+      color,
+      connectNulls: false,
+      showSymbol: true,
+      symbolSize: 4,
+      data,
+    });
+    legendData.push({ id, name, itemStyle: { color } });
+  }
+  return {
+    chartData,
+    legendData,
+    yAxisFractionDigits: computeYAxisFractionDigits(yMin, yMax, true),
+    start: energyData.start,
+    end: energyData.end || endOfToday(),
+  };
+}
+
 /**
  * Transforms an energy collection update (`EnergyData` + prefs) into the
  * ECharts series, legend, and derived state for the power sources graph card.
@@ -167,6 +264,9 @@ export function getPowerLegendValues(
 export function generatePowerSourcesGraphData(
   params: PowerSourcesGraphDataParams
 ): PowerSourcesGraphData {
+  if (params.mode === "heat") {
+    return generateHeatPowerGraphData(params);
+  }
   const { localize, states, energyData, computedStyles } = params;
   const combineSources = params.combineSources ?? true;
   const splitTypes = getSplitTypes(energyData, combineSources);

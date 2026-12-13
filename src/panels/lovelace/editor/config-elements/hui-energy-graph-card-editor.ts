@@ -16,6 +16,7 @@ import { fireEvent } from "../../../../common/dom/fire_event";
 import type { LocalizeFunc } from "../../../../common/translations/localize";
 import "../../../../components/ha-form/ha-form";
 import type { HaFormSchema } from "../../../../components/ha-form/types";
+import type { ValueChangedEvent } from "../../../../types";
 import type {
   EnergyCardBaseConfig,
   EnergyCardConfig,
@@ -106,6 +107,7 @@ const cardConfigStruct = assign(
       literal("power-sources-graph"),
     ]),
     title: optional(string()),
+    mode: optional(literal("heat")),
     collection_key: optional(string()),
     show_legend: optional(boolean()),
     expand_legend: optional(boolean()),
@@ -144,12 +146,15 @@ export class HuiEnergyGraphCardEditor
     }
 
     const data = collectionKeyToFormData(this._config);
+    const heat =
+      this._config.type === "power-sources-graph" &&
+      this._config.mode === "heat";
 
     const translations = this._translations(this._localize, this._config.type);
 
     return html` <ha-form
       .data=${data}
-      .schema=${this._schema(this._config.type)}
+      .schema=${this._schema(this._config.type, heat)}
       .computeLabel=${translations.computeLabel}
       .computeHelper=${translations.computeHelper}
       .localizeValue=${translations.localizeValue}
@@ -157,14 +162,15 @@ export class HuiEnergyGraphCardEditor
     ></ha-form>`;
   }
 
-  private _schema = memoizeOne((type: string): HaFormSchema[] =>
-    SCHEMA.map((field) =>
-      field.name === "combine_sources"
-        ? ({
-            ...field,
-            default: type === "power-sources-graph",
-          } as HaFormSchema)
-        : field
+  private _schema = memoizeOne((type: string, heat: boolean): HaFormSchema[] =>
+    SCHEMA.filter((field) => !heat || field.name !== "combine_sources").map(
+      (field) =>
+        field.name === "combine_sources"
+          ? ({
+              ...field,
+              default: type === "power-sources-graph",
+            } as HaFormSchema)
+          : field
     )
   );
 
@@ -172,9 +178,20 @@ export class HuiEnergyGraphCardEditor
     editorTranslations(localize, `ui.panel.lovelace.editor.card.${type}`)
   );
 
-  private _valueChanged(ev: CustomEvent): void {
+  private _valueChanged(
+    ev: ValueChangedEvent<
+      EnergyCardConfig & Pick<PowerSourcesGraphCardConfig, "mode">
+    >
+  ): void {
+    const config = collectionKeyFromFormData(ev.detail.value);
     fireEvent(this, "config-changed", {
-      config: collectionKeyFromFormData(ev.detail.value),
+      config:
+        config.type === "power-sources-graph" &&
+        config.mode === "heat" &&
+        "title" in config &&
+        config.title === undefined
+          ? { ...config, title: "" }
+          : config,
     });
   }
 }

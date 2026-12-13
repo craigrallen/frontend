@@ -371,6 +371,12 @@ export const ENERGY_CARD_CATALOG: readonly EnergyCardCatalogEntry[] = [
   ),
   entry(
     "now",
+    "heat-power-graph",
+    "ui.panel.energy.cards.heat_power_graph_title",
+    hasHeatPowerSource
+  ),
+  entry(
+    "now",
     "power-sankey",
     "ui.panel.energy.cards.power_sankey_title",
     (p) => hasPowerDevices(p)

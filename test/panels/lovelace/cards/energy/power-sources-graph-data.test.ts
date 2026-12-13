@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { HassEntityStates } from "home-assistant-js-websocket";
 import type { EnergyData, EnergySource } from "../../../../../src/data/energy";
+import { StatisticMeanType } from "../../../../../src/data/recorder";
 import {
   generatePowerSourcesGraphData,
   getPowerLegendValues,
@@ -34,6 +35,7 @@ const RATE_IDS = {
 
 // The card resolves these theme colors via getComputedStyle.
 const computedStyles = createMockComputedStyle({
+  "--energy-heat-color": "#dd4422",
   "--energy-solar-color": "#ff9800",
   "--energy-grid-consumption-color": "#488fc2",
   "--energy-battery-out-color": "#4db6ac",
@@ -97,6 +99,155 @@ describe("generatePowerSourcesGraphData", () => {
     end: new Date(FIXED_EPOCH_MS + dayMs),
     now: FIXED_EPOCH_MS + dayMs + 60 * 60 * 1000,
   } as const;
+
+  const heatHistory = () => {
+    const energyData = buildEnergyData(1, { days: 1, solar: true });
+    energyData.prefs.energy_sources.push(
+      {
+        type: "heat",
+        name: "Heat pump",
+        stat_energy_from: "sensor.heat_pump_energy",
+        stat_rate: "sensor.heat_w",
+      },
+      {
+        type: "heat",
+        stat_energy_from: "sensor.district_heat_energy",
+        stat_rate: "sensor.heat_kw",
+      },
+      { type: "heat", stat_energy_from: "sensor.heat_energy" }
+    );
+    const start = energyData.start.getTime();
+    const bucket = (minute: number, mean?: number | null) => ({
+      start: start + minute * 60_000,
+      end: start + (minute + 5) * 60_000,
+      mean,
+    });
+    for (const [id, unit] of [
+      ["sensor.heat_w", "W"],
+      ["sensor.heat_kw", "kW"],
+    ]) {
+      energyData.statsMetadata[id] = {
+        statistic_id: id,
+        source: "recorder",
+        name: "District heat",
+        statistics_unit_of_measurement: unit,
+        unit_class: "power",
+        mean_type: StatisticMeanType.ARITHMETIC,
+        has_sum: false,
+      };
+    }
+    energyData.stats["sensor.heat_energy"] = [
+      { ...bucket(0), change: 42, sum: 100 },
+    ];
+    return { energyData, start, bucket };
+  };
+
+  it("plots named Heat sources in recorder kW, preserving measured zero and gaps", () => {
+    const { energyData, start, bucket } = heatHistory();
+    // Recorder returns kW for both W and kW sensors when requested in kW.
+    energyData.stats["sensor.heat_w"] = [
+      bucket(0, 1.5),
+      bucket(5, 0),
+      bucket(10, null),
+      bucket(15, 2),
+      bucket(25, 3),
+    ];
+    energyData.stats["sensor.heat_kw"] = [bucket(0, 0.75)];
+    const { chartData, legendData } = generatePowerSourcesGraphData({
+      ...baseParams,
+      energyData,
+      mode: "heat",
+    });
+    expect(
+      chartData.map(({ name, data, connectNulls }) => ({
+        name,
+        data,
+        connectNulls,
+      }))
+    ).toEqual([
+      {
+        name: "Heat pump",
+        connectNulls: false,
+        data: [
+          [start + 150_000, 1.5],
+          [start + 450_000, 0],
+          [start + 750_000, null],
+          [start + 1_050_000, 2],
+          [start + 1_200_000, null],
+          [start + 1_650_000, 3],
+        ],
+      },
+      {
+        name: "District heat",
+        connectNulls: false,
+        data: [[start + 150_000, 0.75]],
+      },
+    ]);
+    expect(legendData?.map(({ name }) => name)).toEqual([
+      "Heat pump",
+      "District heat",
+    ]);
+  });
+
+  it("ignores incompatible recorder units even when their means are finite", () => {
+    const { energyData, bucket } = heatHistory();
+    energyData.statsMetadata["sensor.heat_w"].statistics_unit_of_measurement =
+      "°C";
+    energyData.stats["sensor.heat_w"] = [bucket(0, 42)];
+    energyData.stats["sensor.heat_kw"] = [bucket(0, 1)];
+
+    const { chartData, legendData } = generatePowerSourcesGraphData({
+      ...baseParams,
+      energyData,
+      mode: "heat",
+    });
+
+    expect(chartData.map(({ id }) => id)).toEqual(["sensor.heat_kw"]);
+    expect(legendData?.map(({ id }) => id)).toEqual(["sensor.heat_kw"]);
+  });
+
+  it("plots a shared Heat statistic once with the first source's name", () => {
+    const { energyData, bucket } = heatHistory();
+    energyData.prefs.energy_sources.push({
+      type: "heat",
+      stat_energy_from: "sensor.other_heat_energy",
+      stat_rate: "sensor.heat_w",
+      name: "Other heat",
+    });
+    energyData.stats["sensor.heat_w"] = [bucket(0, 1)];
+
+    const { chartData, legendData } = generatePowerSourcesGraphData({
+      ...baseParams,
+      energyData,
+      mode: "heat",
+    });
+
+    expect(chartData.map(({ id, name }) => [id, name])).toEqual([
+      ["sensor.heat_w", "Heat pump"],
+    ]);
+    expect(legendData?.map(({ id }) => id)).toEqual(["sensor.heat_w"]);
+  });
+
+  it("leaves Heat empty without recorded means even with live power and cumulative energy", () => {
+    const { energyData, start, bucket } = heatHistory();
+    energyData.end = new Date(start + dayMs - 1);
+    energyData.stats["sensor.heat_w"] = [bucket(0, null)];
+    const { chartData, legendData } = generatePowerSourcesGraphData({
+      ...baseParams,
+      start: energyData.start,
+      end: energyData.end,
+      now: start + 600_000,
+      states: {
+        "sensor.heat_w": createMockEntityState("sensor.heat_w", "1500", {
+          unit_of_measurement: "W",
+        }),
+      },
+      energyData,
+      mode: "heat",
+    });
+    expect(chartData).toEqual([]);
+    expect(legendData).toEqual([]);
+  });
 
   it("matches snapshot for grid + solar + battery (hour)", () => {
     const energyData = buildEnergyData(1, {

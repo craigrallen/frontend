@@ -417,7 +417,9 @@ describe("heat sources", () => {
     expect(hasNowViewContent(consumption)).toBe(false);
     expect(hasHeatPowerSource(power)).toBe(true);
     expect(hasNowViewContent(power)).toBe(true);
-    expect(applicableEnergyCardKeys("now", power)).toEqual([]);
+    expect(applicableEnergyCardKeys("now", power)).toEqual([
+      "now.heat-power-graph",
+    ]);
   });
 
   it("shows and hides the heat power flow independently of consumption cards", () => {
